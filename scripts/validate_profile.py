@@ -15,11 +15,14 @@ EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "tel:")
 def markdown_files(root: Path) -> list[Path]:
     files = []
     readme = root / "README.md"
-    if readme.exists():
+    if readme.is_symlink() or readme.exists():
         files.append(readme)
     docs = root / "docs"
-    if docs.exists():
-        files.extend(sorted(path for path in docs.rglob("*.md") if path.is_file()))
+    if not docs.is_symlink() and docs.exists():
+        files.extend(sorted(
+            path for path in docs.rglob("*.md")
+            if path.is_symlink() or path.is_file()
+        ))
     return files
 
 
@@ -60,6 +63,8 @@ def local_link_target(raw_target: str) -> str | None:
 
 def validate_file(path: Path, root: Path) -> list[str]:
     errors: list[str] = []
+    if path.is_symlink():
+        return [f"{path.relative_to(root)}: symlinked Markdown source"]
     try:
         text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -95,11 +100,13 @@ def validate_file(path: Path, root: Path) -> list[str]:
 
 def validate(root: Path) -> list[str]:
     root = root.resolve()
+    errors: list[str] = []
+    if (root / "docs").is_symlink():
+        errors.append("docs: symlinked Markdown directory")
     files = markdown_files(root)
-    if not files:
+    if not files and not errors:
         return ["no Markdown files found under README.md or docs/"]
 
-    errors: list[str] = []
     for path in files:
         errors.extend(validate_file(path, root))
     return errors
