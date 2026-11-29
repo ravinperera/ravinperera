@@ -180,6 +180,52 @@ class ValidateProfileTests(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertIn("missing-outside.md", errors[0])
 
+    def test_symlinked_readme_is_rejected_before_reading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            root = parent / "repo"
+            root.mkdir()
+            outside = parent / "outside.md"
+            outside.write_bytes(b"\xff")
+            readme = root / "README.md"
+            for target in (outside, parent / "missing.md"):
+                with self.subTest(target=target.name):
+                    readme.symlink_to(target)
+                    self.assertEqual(validate(root), ["README.md: symlinked Markdown source"])
+                    readme.unlink()
+
+    def test_symlinked_markdown_under_docs_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            root = parent / "repo"
+            (root / "docs").mkdir(parents=True)
+            readme = root / "README.md"
+            readme.write_text("# Profile\n", encoding="utf-8")
+            outside = parent / "outside.md"
+            outside.write_bytes(b"\xff")
+            link = root / "docs" / "guide.md"
+            for target in (outside, readme, parent / "missing.md"):
+                with self.subTest(target=target.name):
+                    link.symlink_to(target)
+                    self.assertEqual(validate(root), ["docs/guide.md: symlinked Markdown source"])
+                    link.unlink()
+
+    def test_symlinked_docs_directory_is_rejected_before_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            root = parent / "repo"
+            root.mkdir()
+            (root / "README.md").write_text("# Profile\n", encoding="utf-8")
+            outside = parent / "outside"
+            outside.mkdir()
+            (outside / "guide.md").write_bytes(b"\xff")
+            docs = root / "docs"
+            for target in (outside, parent / "missing"):
+                with self.subTest(target=target.name):
+                    docs.symlink_to(target, target_is_directory=True)
+                    self.assertEqual(validate(root), ["docs: symlinked Markdown directory"])
+                    docs.unlink()
+
     def test_text_hygiene_failures_are_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
